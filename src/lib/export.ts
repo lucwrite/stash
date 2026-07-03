@@ -4,6 +4,7 @@ import { desc } from "drizzle-orm";
 import { getDb } from "@/db";
 import { items as itemsTable } from "@/db/schema";
 import type { Item } from "@/db/schema";
+import { formatCitation } from "@/lib/citation";
 
 export async function getExportItems(tag: string | null): Promise<Item[]> {
   const db = getDb();
@@ -67,9 +68,13 @@ export function buildAiPromptText(items: Item[], tag: string | null): string {
   const header = [
     `# Stash Export — ${label} (${items.length} item${items.length === 1 ? "" : "s"})`,
     "",
-    `You are a research assistant. Using ONLY the sources listed below, write a well-structured report${
-      tag ? ` on "${tag}"` : ""
-    }. Synthesize the key ideas across sources, note points of agreement or disagreement, and cite each source inline by its number in brackets (e.g. [1]). End with a "Sources" section listing each item's title and URL.`,
+    `Before doing anything else, ask me: would I like an **annotated bibliography** or a plain **reference list** for these sources?`,
+    "",
+    `Then, based on my answer:`,
+    `- **Reference list**: output the citation for each source below exactly as given, one per entry, with no added commentary. You may alphabetize by author (or title if no author) if that fits standard reference-list conventions.`,
+    `- **Annotated bibliography**: for each source, print its citation exactly as given, followed by a concise annotation (3-5 sentences) summarizing the source's content and scope and noting its relevance or quality. Base each annotation only on that source's description below — don't invent details you don't have. If a source has no description, say so rather than guessing.`,
+    "",
+    "Use only the sources listed below.",
     "",
     "---",
     "",
@@ -81,12 +86,8 @@ export function buildAiPromptText(items: Item[], tag: string | null): string {
     .map((item, i) => {
       const lines = [
         `### [${i + 1}] ${item.title}`,
-        `- URL: ${item.url}`,
-        item.author ? `- Author: ${item.author}` : null,
-        item.siteName ? `- Source: ${item.siteName}` : null,
-        item.publishedDate ? `- Published: ${formatDate(item.publishedDate)}` : null,
+        `- Citation: ${formatCitation(item)}`,
         item.tags.length ? `- Tags: ${item.tags.join(", ")}` : null,
-        `- Saved: ${formatDate(item.createdAt)}`,
         "",
         item.description ?? "_(no description captured)_",
       ].filter((line): line is string => line !== null);
