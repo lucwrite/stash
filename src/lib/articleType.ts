@@ -70,3 +70,23 @@ export function detectArticleType(item: { url: string; siteName: string | null }
   if (hostMatches(hostname, NEWS_HOSTS)) return "news";
   return "article";
 }
+
+function sourceSlug(item: { url: string; siteName: string | null }): string | null {
+  let hostname = "";
+  try {
+    hostname = new URL(item.url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    hostname = (item.siteName || "").toLowerCase().trim();
+  }
+  if (!hostname) return null;
+  const parts = hostname.split(".");
+  const label = parts.length >= 2 ? parts[parts.length - 2] : parts[0];
+  return label || null;
+}
+
+export function autoTags(item: { url: string; siteName: string | null }): string[] {
+  const tags: string[] = [detectArticleType(item)];
+  const source = sourceSlug(item);
+  if (source && source !== tags[0]) tags.push(source);
+  return tags;
+}

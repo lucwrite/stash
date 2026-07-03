@@ -19,17 +19,33 @@ export async function PATCH(
   }
 
   const body = await req.json().catch(() => null);
-  if (!Array.isArray(body?.tags)) {
-    return NextResponse.json({ error: "tags must be an array of strings" }, { status: 400 });
+  const hasTags = Array.isArray(body?.tags);
+  const hasTitle = typeof body?.title === "string";
+  if (!hasTags && !hasTitle) {
+    return NextResponse.json(
+      { error: "Provide tags (array of strings) and/or a title (string)" },
+      { status: 400 }
+    );
   }
-  const tags: string[] = body.tags
-    .filter((t: unknown) => typeof t === "string" && t.trim())
-    .map((t: string) => t.trim().toLowerCase());
+
+  const update: { tags?: string[]; title?: string } = {};
+  if (hasTags) {
+    update.tags = body.tags
+      .filter((t: unknown) => typeof t === "string" && t.trim())
+      .map((t: string) => t.trim().toLowerCase());
+  }
+  if (hasTitle) {
+    const title = body.title.trim();
+    if (!title) {
+      return NextResponse.json({ error: "Title cannot be empty" }, { status: 400 });
+    }
+    update.title = title;
+  }
 
   const db = getDb();
   const [updated] = await db
     .update(items)
-    .set({ tags })
+    .set(update)
     .where(eq(items.id, id))
     .returning();
 

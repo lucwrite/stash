@@ -17,11 +17,13 @@ function formatSavedDate(iso: string): string {
 export default function ItemCard({
   item,
   onTagsChange,
+  onTitleChange,
   onDelete,
   onTagClick,
 }: {
   item: StashItem;
   onTagsChange: (id: number, tags: string[]) => void;
+  onTitleChange: (id: number, title: string) => void;
   onDelete: (id: number) => void;
   onTagClick: (tag: string) => void;
 }) {
@@ -31,6 +33,8 @@ export default function ItemCard({
   const [deleting, setDeleting] = useState(false);
   const [savingTags, setSavingTags] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(item.title);
 
   async function commitTags(next: string[]) {
     setSavingTags(true);
@@ -51,6 +55,16 @@ export default function ItemCard({
 
   function removeTag(tag: string) {
     commitTags(item.tags.filter((t) => t !== tag));
+  }
+
+  function commitTitle() {
+    const value = titleDraft.trim();
+    setEditingTitle(false);
+    if (!value || value === item.title) {
+      setTitleDraft(item.title);
+      return;
+    }
+    onTitleChange(item.id, value);
   }
 
   async function copyCitation() {
@@ -100,11 +114,48 @@ export default function ItemCard({
       </a>
 
       <div className="flex flex-1 flex-col gap-2 p-4">
-        <a href={item.url} target="_blank" rel="noopener noreferrer" className="hover:underline">
-          <h3 className="line-clamp-2 font-semibold leading-snug text-zinc-900 dark:text-zinc-50">
-            {item.title}
-          </h3>
-        </a>
+        {editingTitle ? (
+          <input
+            autoFocus
+            value={titleDraft}
+            onChange={(e) => setTitleDraft(e.target.value)}
+            onBlur={commitTitle}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitTitle();
+              } else if (e.key === "Escape") {
+                setTitleDraft(item.title);
+                setEditingTitle(false);
+              }
+            }}
+            className="w-full rounded-md border border-teal-300 bg-transparent px-1.5 py-0.5 -mx-1.5 font-semibold leading-snug text-zinc-900 outline-none dark:border-teal-700 dark:text-zinc-50"
+          />
+        ) : (
+          <div className="group/title flex items-start gap-1.5">
+            <a
+              href={item.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-w-0 flex-1 hover:underline"
+            >
+              <h3 className="line-clamp-2 font-semibold leading-snug text-zinc-900 dark:text-zinc-50">
+                {item.title}
+              </h3>
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                setTitleDraft(item.title);
+                setEditingTitle(true);
+              }}
+              aria-label="Edit title"
+              className="mt-0.5 shrink-0 text-zinc-300 opacity-0 transition-opacity hover:text-zinc-600 group-hover/title:opacity-100 dark:text-zinc-600 dark:hover:text-zinc-300"
+            >
+              ✎
+            </button>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
           <span className="truncate">{item.siteName || hostname}</span>

@@ -59,6 +59,24 @@ export default function StashApp() {
     }
   }
 
+  async function handleTitleChange(id: number, title: string) {
+    const previous = items;
+    setItems((prev) =>
+      prev ? prev.map((it) => (it.id === id ? { ...it, title } : it)) : prev
+    );
+    try {
+      const res = await fetch(`/api/items/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      });
+      if (!res.ok) throw new Error("Failed to update title");
+    } catch {
+      setError("Couldn't update the title — reverting.");
+      setItems(previous ?? null);
+    }
+  }
+
   async function handleDelete(id: number) {
     const previous = items;
     setItems((prev) => (prev ? prev.filter((it) => it.id !== id) : prev));
@@ -194,6 +212,7 @@ export default function StashApp() {
               key={item.id}
               item={item}
               onTagsChange={handleTagsChange}
+              onTitleChange={handleTitleChange}
               onDelete={handleDelete}
               onTagClick={(tag) => setActiveTag(tag === activeTag ? null : tag)}
             />

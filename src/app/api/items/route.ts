@@ -3,6 +3,7 @@ import { desc } from "drizzle-orm";
 import { getDb } from "@/db";
 import { items } from "@/db/schema";
 import { fallbackMetadata, fetchMetadata, UnsafeUrlError, validateUrl } from "@/lib/metadata";
+import { autoTags } from "@/lib/articleType";
 
 export const maxDuration = 30;
 
@@ -42,9 +43,10 @@ export async function POST(req: NextRequest) {
     metadata = fallbackMetadata(url);
   }
 
-  const tags: string[] = Array.isArray(body?.tags)
+  const suppliedTags: string[] = Array.isArray(body?.tags)
     ? body.tags.filter((t: unknown) => typeof t === "string" && t.trim()).map((t: string) => t.trim().toLowerCase())
     : [];
+  const tags = suppliedTags.length > 0 ? suppliedTags : autoTags(metadata);
 
   const db = getDb();
   const [created] = await db
