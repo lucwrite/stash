@@ -132,7 +132,7 @@ export default function ItemCard({
             className="w-full rounded-md border border-teal-300 bg-transparent px-1.5 py-0.5 -mx-1.5 font-semibold leading-snug text-zinc-900 outline-none dark:border-teal-700 dark:text-zinc-50"
           />
         ) : (
-          <div className="group/title flex items-start gap-1.5">
+          <div className="flex items-start gap-1.5">
             <a
               href={item.url}
               target="_blank"
@@ -150,7 +150,7 @@ export default function ItemCard({
                 setEditingTitle(true);
               }}
               aria-label="Edit title"
-              className="mt-0.5 shrink-0 text-zinc-300 opacity-0 transition-opacity hover:text-zinc-600 group-hover/title:opacity-100 dark:text-zinc-600 dark:hover:text-zinc-300"
+              className="mt-0.5 shrink-0 text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-200"
             >
               ✎
             </button>
