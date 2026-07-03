@@ -1,0 +1,173 @@
+import ExcelJS from "exceljs";
+import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
+import { desc } from "drizzle-orm";
+import { getDb } from "@/db";
+import { items as itemsTable } from "@/db/schema";
+import type { Item } from "@/db/schema";
+
+export async function getExportItems(tag: string | null): Promise<Item[]> {
+  const db = getDb();
+  const all = await db.select().from(itemsTable).orderBy(desc(itemsTable.createdAt));
+  if (!tag) return all;
+  const needle = tag.trim().toLowerCase();
+  return all.filter((item) => item.tags.includes(needle));
+}
+
+function formatDate(value: string | Date | null): string {
+  if (!value) return "";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? String(value) : d.toISOString().slice(0, 10);
+}
+
+export function scopeLabel(tag: string | null): string {
+  return tag ? `tagged "${tag}"` : "all items";
+}
+
+// --- Excel ---
+
+export async function buildExcelBuffer(items: Item[]): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "Stash";
+  workbook.created = new Date();
+
+  const sheet = workbook.addWorksheet("Stash Export");
+  sheet.columns = [
+    { header: "Title", key: "title", width: 40 },
+    { header: "URL", key: "url", width: 45 },
+    { header: "Author", key: "author", width: 18 },
+    { header: "Site", key: "siteName", width: 20 },
+    { header: "Published", key: "publishedDate", width: 14 },
+    { header: "Tags", key: "tags", width: 25 },
+    { header: "Saved", key: "createdAt", width: 14 },
+    { header: "Description", key: "description", width: 60 },
+  ];
+  sheet.getRow(1).font = { bold: true };
+
+  for (const item of items) {
+    sheet.addRow({
+      title: item.title,
+      url: item.url,
+      author: item.author ?? "",
+      siteName: item.siteName ?? "",
+      publishedDate: formatDate(item.publishedDate),
+      tags: item.tags.join(", "),
+      createdAt: formatDate(item.createdAt),
+      description: item.description ?? "",
+    });
+  }
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  return Buffer.from(buffer);
+}
+
+// --- AI Prompt ---
+
+export function buildAiPromptText(items: Item[], tag: string | null): string {
+  const label = scopeLabel(tag);
+  const header = [
+    `# Stash Export — ${label} (${items.length} item${items.length === 1 ? "" : "s"})`,
+    "",
+    `You are a research assistant. Using ONLY the sources listed below, write a well-structured report${
+      tag ? ` on "${tag}"` : ""
+    }. Synthesize the key ideas across sources, note points of agreement or disagreement, and cite each source inline by its number in brackets (e.g. [1]). End with a "Sources" section listing each item's title and URL.`,
+    "",
+    "---",
+    "",
+    "## Sources",
+    "",
+  ].join("\n");
+
+  const body = items
+    .map((item, i) => {
+      const lines = [
+        `### [${i + 1}] ${item.title}`,
+        `- URL: ${item.url}`,
+        item.author ? `- Author: ${item.author}` : null,
+        item.siteName ? `- Source: ${item.siteName}` : null,
+        item.publishedDate ? `- Published: ${formatDate(item.publishedDate)}` : null,
+        item.tags.length ? `- Tags: ${item.tags.join(", ")}` : null,
+        `- Saved: ${formatDate(item.createdAt)}`,
+        "",
+        item.description ?? "_(no description captured)_",
+      ].filter((line): line is string => line !== null);
+      return lines.join("\n");
+    })
+    .join("\n\n");
+
+  return `${header}${body}\n`;
+}
+
+// --- PDF ---
+
+const PAGE_MARGIN = 50;
+const PAGE_WIDTH = 612; // US Letter
+const PAGE_HEIGHT = 792;
+const CONTENT_WIDTH = PAGE_WIDTH - PAGE_MARGIN * 2;
+
+function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = "";
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (font.widthOfTextAtSize(candidate, size) > maxWidth && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+export async function buildPdfBuffer(items: Item[], tag: string | null): Promise<Buffer> {
+  const pdfDoc = await PDFDocument.create();
+  const regular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+  let page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+  let y = PAGE_HEIGHT - PAGE_MARGIN;
+
+  function newPage() {
+    page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+    y = PAGE_HEIGHT - PAGE_MARGIN;
+  }
+
+  function ensureSpace(height: number) {
+    if (y - height < PAGE_MARGIN) newPage();
+  }
+
+  function drawLine(text: string, font: PDFFont, size: number, color = rgb(0, 0, 0), gap = 4) {
+    for (const line of wrapText(text, font, size, CONTENT_WIDTH)) {
+      ensureSpace(size + gap);
+      page.drawText(line, { x: PAGE_MARGIN, y, size, font, color });
+      y -= size + gap;
+    }
+  }
+
+  drawLine(`Stash Export — ${scopeLabel(tag)}`, bold, 18, rgb(0, 0, 0), 10);
+  drawLine(`${items.length} item${items.length === 1 ? "" : "s"} · generated ${formatDate(new Date())}`, regular, 10, rgb(0.4, 0.4, 0.4), 20);
+
+  items.forEach((item, i) => {
+    ensureSpace(30);
+    drawLine(`${i + 1}. ${item.title}`, bold, 12, rgb(0, 0, 0), 6);
+    drawLine(item.url, regular, 9, rgb(0.1, 0.3, 0.7), 4);
+
+    const metaParts = [
+      item.author,
+      item.siteName,
+      item.publishedDate ? formatDate(item.publishedDate) : null,
+      `saved ${formatDate(item.createdAt)}`,
+    ].filter(Boolean);
+    if (metaParts.length) drawLine(metaParts.join(" · "), regular, 9, rgb(0.4, 0.4, 0.4), 6);
+
+    if (item.description) drawLine(item.description, regular, 10, rgb(0.15, 0.15, 0.15), 4);
+    if (item.tags.length) drawLine(`Tags: ${item.tags.join(", ")}`, regular, 9, rgb(0.1, 0.5, 0.4), 4);
+
+    y -= 12;
+  });
+
+  const bytes = await pdfDoc.save();
+  return Buffer.from(bytes);
+}

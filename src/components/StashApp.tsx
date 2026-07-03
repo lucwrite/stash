@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { StashItem } from "@/lib/types";
 import ItemCard from "@/components/ItemCard";
+import ExportPanel from "@/components/ExportPanel";
 
 export default function StashApp() {
   const [items, setItems] = useState<StashItem[] | null>(null);
@@ -130,6 +131,7 @@ export default function StashApp() {
 
       {items && items.length > 0 && (
         <div className="flex flex-col gap-3">
+          <ExportPanel tags={allTags} />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
