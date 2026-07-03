@@ -12,7 +12,7 @@ export interface FetchedMetadata {
   imageUrl: string | null;
 }
 
-class UnsafeUrlError extends Error {}
+export class UnsafeUrlError extends Error {}
 
 function isPrivateIp(ip: string): boolean {
   if (net.isIPv4(ip)) {
@@ -71,6 +71,23 @@ function meta($: cheerio.CheerioAPI, ...names: string[]): string | null {
     if (byName) return byName.trim();
   }
   return null;
+}
+
+export async function validateUrl(rawUrl: string): Promise<URL> {
+  return assertSafeUrl(rawUrl);
+}
+
+export function fallbackMetadata(url: URL): FetchedMetadata {
+  const siteName = url.hostname.replace(/^www\./, "");
+  return {
+    url: url.toString(),
+    title: siteName,
+    author: null,
+    siteName,
+    publishedDate: null,
+    description: null,
+    imageUrl: null,
+  };
 }
 
 export async function fetchMetadata(rawUrl: string): Promise<FetchedMetadata> {

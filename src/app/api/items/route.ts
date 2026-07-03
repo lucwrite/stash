@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { desc } from "drizzle-orm";
 import { getDb } from "@/db";
 import { items } from "@/db/schema";
-import { fetchMetadata } from "@/lib/metadata";
+import { fallbackMetadata, fetchMetadata, UnsafeUrlError, validateUrl } from "@/lib/metadata";
 
 export const maxDuration = 30;
 
@@ -19,14 +19,27 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "A URL is required" }, { status: 400 });
   }
 
-  let metadata;
+  let url;
   try {
-    metadata = await fetchMetadata(rawUrl);
+    url = await validateUrl(rawUrl);
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Could not fetch that URL" },
       { status: 422 }
     );
+  }
+
+  let metadata;
+  try {
+    metadata = await fetchMetadata(rawUrl);
+  } catch (err) {
+    if (err instanceof UnsafeUrlError) {
+      return NextResponse.json({ error: err.message }, { status: 422 });
+    }
+    // Page fetch failed (blocked, 403, timeout, non-HTML, etc.) but the URL
+    // itself is valid and safe — save it anyway with minimal metadata rather
+    // than blocking the save entirely.
+    metadata = fallbackMetadata(url);
   }
 
   const tags: string[] = Array.isArray(body?.tags)
