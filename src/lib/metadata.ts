@@ -76,13 +76,21 @@ function meta($: cheerio.CheerioAPI, ...names: string[]): string | null {
 export async function fetchMetadata(rawUrl: string): Promise<FetchedMetadata> {
   const url = await assertSafeUrl(rawUrl);
 
-  const res = await fetch(url.toString(), {
-    redirect: "follow",
-    signal: AbortSignal.timeout(10_000),
-    headers: {
-      "User-Agent": "Mozilla/5.0 (compatible; StashBot/1.0; +https://vercel.com)",
-    },
-  });
+  let res: Response;
+  try {
+    res = await fetch(url.toString(), {
+      redirect: "follow",
+      signal: AbortSignal.timeout(20_000),
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; StashBot/1.0; +https://vercel.com)",
+      },
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === "TimeoutError") {
+      throw new Error("That site took too long to respond. Try again, or check the URL.");
+    }
+    throw new Error("Could not reach that URL");
+  }
   if (!res.ok) {
     throw new Error(`Failed to fetch page (status ${res.status})`);
   }

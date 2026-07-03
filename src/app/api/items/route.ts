@@ -4,6 +4,8 @@ import { getDb } from "@/db";
 import { items } from "@/db/schema";
 import { fetchMetadata } from "@/lib/metadata";
 
+export const maxDuration = 30;
+
 export async function GET() {
   const db = getDb();
   const all = await db.select().from(items).orderBy(desc(items.createdAt));
