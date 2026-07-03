@@ -3,6 +3,8 @@
 import { useState } from "react";
 import type { StashItem } from "@/lib/types";
 import { formatCitation } from "@/lib/citation";
+import { detectArticleType } from "@/lib/articleType";
+import ThumbnailFallback from "@/components/ThumbnailFallback";
 
 function formatSavedDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, {
@@ -10,11 +12,6 @@ function formatSavedDate(iso: string): string {
     month: "short",
     day: "numeric",
   });
-}
-
-function initial(item: StashItem): string {
-  const source = item.siteName || item.title || "?";
-  return source.trim().charAt(0).toUpperCase() || "?";
 }
 
 export default function ItemCard({
@@ -33,6 +30,7 @@ export default function ItemCard({
   const [copied, setCopied] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [savingTags, setSavingTags] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
 
   async function commitTags(next: string[]) {
     setSavingTags(true);
@@ -85,23 +83,19 @@ export default function ItemCard({
         href={item.url}
         target="_blank"
         rel="noopener noreferrer"
-        className="block aspect-video w-full overflow-hidden bg-gradient-to-br from-teal-400 to-indigo-500"
+        className="block aspect-video w-full overflow-hidden"
       >
-        {item.imageUrl ? (
+        {item.imageUrl && !imageFailed ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={item.imageUrl}
             alt=""
             className="h-full w-full object-cover transition-transform group-hover:scale-105"
             loading="lazy"
-            onError={(e) => {
-              (e.currentTarget as HTMLImageElement).style.display = "none";
-            }}
+            onError={() => setImageFailed(true)}
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center text-4xl font-semibold text-white/90">
-            {initial(item)}
-          </div>
+          <ThumbnailFallback type={detectArticleType(item)} />
         )}
       </a>
 
