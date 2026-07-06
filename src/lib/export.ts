@@ -4,7 +4,7 @@ import { desc } from "drizzle-orm";
 import { getDb } from "@/db";
 import { items as itemsTable } from "@/db/schema";
 import type { Item } from "@/db/schema";
-import { formatCitation } from "@/lib/citation";
+import { formatCitation, formatCitationAPA, formatCitationMLA, getReferenceSortKey } from "@/lib/citation";
 
 export async function getExportItems(tag: string | null): Promise<Item[]> {
   const db = getDb();
@@ -167,6 +167,92 @@ export async function buildPdfBuffer(items: Item[], tag: string | null): Promise
     if (item.tags.length) drawLine(`Tags: ${item.tags.join(", ")}`, regular, 9, rgb(0.1, 0.5, 0.4), 4);
 
     y -= 12;
+  });
+
+  const bytes = await pdfDoc.save();
+  return Buffer.from(bytes);
+}
+
+// --- Reference list ---
+
+export type CitationStyle = "apa" | "mla";
+
+const REFERENCE_HANGING_INDENT = 28;
+const REFERENCE_FONT_SIZE = 11;
+const REFERENCE_LINE_GAP = 5;
+
+export async function buildReferenceListPdf(
+  items: Item[],
+  tag: string | null,
+  style: CitationStyle
+): Promise<Buffer> {
+  const pdfDoc = await PDFDocument.create();
+  const regular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+  let page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+  let y = PAGE_HEIGHT - PAGE_MARGIN;
+
+  function newPage() {
+    page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+    y = PAGE_HEIGHT - PAGE_MARGIN;
+  }
+  function ensureSpace(height: number) {
+    if (y - height < PAGE_MARGIN) newPage();
+  }
+
+  const styleLabel = style === "mla" ? "MLA" : "APA";
+  ensureSpace(16);
+  page.drawText(`Reference List (${styleLabel}) — ${scopeLabel(tag)}`, {
+    x: PAGE_MARGIN,
+    y,
+    size: 16,
+    font: bold,
+  });
+  y -= 16 + 8;
+  ensureSpace(10);
+  page.drawText(`${items.length} source${items.length === 1 ? "" : "s"} · generated ${formatDate(new Date())}`, {
+    x: PAGE_MARGIN,
+    y,
+    size: 10,
+    font: regular,
+    color: rgb(0.4, 0.4, 0.4),
+  });
+  y -= 10 + 22;
+
+  const formatCitationForStyle = style === "mla" ? formatCitationMLA : formatCitationAPA;
+  const sorted = [...items].sort((a, b) => getReferenceSortKey(a).localeCompare(getReferenceSortKey(b)));
+
+  sorted.forEach((item) => {
+    const citation = formatCitationForStyle(item);
+    const words = citation.split(/\s+/).filter(Boolean);
+    const lines: string[] = [];
+    let current = "";
+    let maxWidth = CONTENT_WIDTH;
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (regular.widthOfTextAtSize(candidate, REFERENCE_FONT_SIZE) > maxWidth && current) {
+        lines.push(current);
+        current = word;
+        maxWidth = CONTENT_WIDTH - REFERENCE_HANGING_INDENT;
+      } else {
+        current = candidate;
+      }
+    }
+    if (current) lines.push(current);
+
+    ensureSpace((REFERENCE_FONT_SIZE + REFERENCE_LINE_GAP) * lines.length + 10);
+    lines.forEach((line, i) => {
+      page.drawText(line, {
+        x: PAGE_MARGIN + (i === 0 ? 0 : REFERENCE_HANGING_INDENT),
+        y,
+        size: REFERENCE_FONT_SIZE,
+        font: regular,
+        color: rgb(0, 0, 0),
+      });
+      y -= REFERENCE_FONT_SIZE + REFERENCE_LINE_GAP;
+    });
+    y -= 10;
   });
 
   const bytes = await pdfDoc.save();

@@ -6,14 +6,23 @@ const FORMATS = [
   { value: "xlsx", label: "Excel (.xlsx)" },
   { value: "ai-prompt", label: "AI Prompt (.txt)" },
   { value: "pdf", label: "PDF" },
+  { value: "reference-list", label: "Reference List (PDF)" },
 ] as const;
 
 type Format = (typeof FORMATS)[number]["value"];
+
+const CITATION_STYLES = [
+  { value: "apa", label: "APA" },
+  { value: "mla", label: "MLA" },
+] as const;
+
+type CitationStyle = (typeof CITATION_STYLES)[number]["value"];
 
 export default function ExportPanel({ tags }: { tags: string[] }) {
   const [open, setOpen] = useState(false);
   const [format, setFormat] = useState<Format>("xlsx");
   const [scope, setScope] = useState<string>("__all__");
+  const [citationStyle, setCitationStyle] = useState<CitationStyle>("apa");
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,6 +32,7 @@ export default function ExportPanel({ tags }: { tags: string[] }) {
     try {
       const params = new URLSearchParams({ format });
       if (scope !== "__all__") params.set("tag", scope);
+      if (format === "reference-list") params.set("style", citationStyle);
       const res = await fetch(`/api/export?${params.toString()}`);
       if (!res.ok) {
         const data = await res.json().catch(() => null);
@@ -84,6 +94,20 @@ export default function ExportPanel({ tags }: { tags: string[] }) {
               </option>
             ))}
           </select>
+
+          {format === "reference-list" && (
+            <select
+              value={citationStyle}
+              onChange={(e) => setCitationStyle(e.target.value as CitationStyle)}
+              className="rounded-lg border border-black/[.1] bg-white px-2 py-1.5 text-sm dark:border-white/[.15] dark:bg-zinc-800 dark:text-zinc-50"
+            >
+              {CITATION_STYLES.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          )}
 
           <button
             type="button"

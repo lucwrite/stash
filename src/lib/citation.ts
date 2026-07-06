@@ -40,29 +40,55 @@ const NAME_SUFFIXES = new Set(["jr", "jr.", "sr", "sr.", "ii", "iii", "iv", "phd
 const ORG_HINTS = /\b(university|college|institute|association|foundation|department|committee|council|team|staff|editors?|news|times|press|inc|llc|magazine|journal|society)\b/i;
 
 /**
- * Best-effort "Last, F. M." inversion for a scraped author string. Only
- * individual-person names (2-4 words, no organizational markers) are
- * inverted — anything else (org bylines, single words) is left as-is,
- * since guessing wrong looks worse than not inverting at all.
+ * Splits a scraped author string into a last name + given names, but only
+ * when it looks like a single individual person's name (2-4 words, no
+ * organizational markers) — otherwise returns null, since guessing wrong
+ * on an org byline looks worse than leaving it alone.
  */
-function invertAuthorNameAPA(author: string): string {
+function splitPersonName(author: string): { last: string; given: string[] } | null {
   const words = author.trim().split(/\s+/).filter(Boolean);
   const stripped = words.filter((w) => !NAME_PREFIXES.has(w.replace(/\.$/, "").toLowerCase()));
   const withoutSuffix = stripped.filter((w) => !NAME_SUFFIXES.has(w.replace(/\.$/, "").toLowerCase()));
 
   if (withoutSuffix.length < 2 || withoutSuffix.length > 4 || ORG_HINTS.test(author)) {
-    return author;
+    return null;
   }
-
   const last = withoutSuffix[withoutSuffix.length - 1];
-  const lastCapitalized = last.charAt(0).toUpperCase() + last.slice(1);
-  const initials = withoutSuffix
-    .slice(0, -1)
-    .map((w) => `${w.charAt(0).toUpperCase()}.`)
-    .join(" ");
+  return {
+    last: last.charAt(0).toUpperCase() + last.slice(1),
+    given: withoutSuffix.slice(0, -1),
+  };
+}
+
+/** "Last, F. M." — used by APA, which inverts to initials only. */
+function invertAuthorNameAPA(author: string): string {
+  const split = splitPersonName(author);
+  if (!split) return author;
+  const initials = split.given.map((w) => `${w.charAt(0).toUpperCase()}.`).join(" ");
   // Ends in a period already (from the last initial) — the caller appends
   // its own trailing "." after every part, so don't double it up here.
-  return `${lastCapitalized}, ${initials}`;
+  return `${split.last}, ${initials}`;
+}
+
+/** "Last, First Middle" — used by MLA, which keeps full given names. */
+function invertAuthorNameMLA(author: string): string {
+  const split = splitPersonName(author);
+  if (!split) return author;
+  return `${split.last}, ${split.given.join(" ")}`;
+}
+
+/**
+ * Sort key for alphabetizing a reference list: the author's last name when
+ * it's an invertible individual name, the raw author string for org
+ * authors, or the title (stripped of a leading "a/an/the") when there's no
+ * author at all — matching standard reference-list alphabetization.
+ */
+export function getReferenceSortKey(item: CitableItem): string {
+  if (item.author) {
+    const split = splitPersonName(item.author);
+    return (split ? split.last : item.author).toLowerCase();
+  }
+  return item.title.replace(/^(a|an|the)\s+/i, "").toLowerCase();
 }
 
 /**
@@ -116,5 +142,81 @@ export function formatCitationAPA(item: CitableItem): string {
     parts.push(`${title}.`, `(${dateStr}).`);
   }
   parts.push(`${site}.`, item.url);
+  return parts.join(" ");
+}
+
+const MLA_LOWERCASE_WORDS = new Set([
+  "a", "an", "the",
+  "and", "but", "or", "nor", "for", "so", "yet",
+  "as", "at", "by", "in", "of", "on", "to", "up", "via", "per",
+  "with", "from", "into", "onto", "over", "under", "upon",
+]);
+
+/**
+ * MLA title case: lowercases articles/conjunctions/prepositions unless
+ * they open/close the title or start a subtitle after a colon, pipe, or
+ * question mark. Everything else is left exactly as scraped — most page
+ * titles already arrive close to correctly title-cased, so this only
+ * nudges the words MLA specifically requires, rather than re-deriving
+ * the whole title.
+ */
+function toTitleCaseMLA(title: string): string {
+  const words = title.split(" ");
+  let mustCapitalize = true; // first word is always capitalized
+  return words
+    .map((word, i) => {
+      if (word.length === 0) return word;
+      const isEdge = mustCapitalize || i === words.length - 1;
+      const startsNewClause = /[:|?]$/.test(word);
+      if (/[A-Z]/.test(word.slice(1))) {
+        mustCapitalize = startsNewClause;
+        return word; // stylized/acronym, leave alone
+      }
+      const bare = word.toLowerCase().replace(/^[("']+/, "").replace(/["').,;:!?|]+$/, "");
+      let out: string;
+      if (isEdge) {
+        out = word.charAt(0).toUpperCase() + word.slice(1);
+      } else if (MLA_LOWERCASE_WORDS.has(bare)) {
+        out = word.charAt(0).toLowerCase() + word.slice(1);
+      } else {
+        out = word;
+      }
+      mustCapitalize = startsNewClause;
+      return out;
+    })
+    .join(" ");
+}
+
+const MLA_MONTHS = ["Jan.", "Feb.", "Mar.", "Apr.", "May", "June", "July", "Aug.", "Sept.", "Oct.", "Nov.", "Dec."];
+
+function formatMLADate(d: Date): string {
+  return `${d.getDate()} ${MLA_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+export function formatCitationMLA(item: CitableItem): string {
+  const site = siteLabel(item);
+  const title = toTitleCaseMLA(item.title);
+  const urlNoScheme = item.url.replace(/^https?:\/\//, "");
+
+  let publishedStr: string | null = null;
+  if (item.publishedDate) {
+    const d = new Date(item.publishedDate);
+    if (!Number.isNaN(d.getTime())) publishedStr = formatMLADate(d);
+  }
+
+  const parts: string[] = [];
+  if (item.author) {
+    // Last, First. "Title." Site Name, Day Month Year, URL.
+    const authorPart = invertAuthorNameMLA(item.author);
+    parts.push(authorPart.endsWith(".") ? authorPart : `${authorPart}.`);
+  }
+  parts.push(`"${title}."`, `${site},`);
+  if (publishedStr) {
+    parts.push(`${publishedStr},`, `${urlNoScheme}.`);
+  } else {
+    // No known publish date: cite the access date instead, MLA-style.
+    const accessed = formatMLADate(new Date(item.createdAt));
+    parts.push(`${urlNoScheme}.`, `Accessed ${accessed}.`);
+  }
   return parts.join(" ");
 }
