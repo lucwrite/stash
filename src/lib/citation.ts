@@ -25,3 +25,34 @@ export function formatCitation(item: CitableItem): string {
   parts.push(`Accessed ${accessed}.`);
   return parts.join(" ");
 }
+
+function siteLabel(item: Pick<CitableItem, "siteName" | "url">): string {
+  if (item.siteName) return item.siteName;
+  try {
+    return new URL(item.url).hostname.replace(/^www\./, "");
+  } catch {
+    return item.url;
+  }
+}
+
+export function formatCitationAPA(item: CitableItem): string {
+  let dateStr = "n.d.";
+  if (item.publishedDate) {
+    const d = new Date(item.publishedDate);
+    if (!Number.isNaN(d.getTime())) {
+      const month = d.toLocaleDateString(undefined, { month: "long" });
+      dateStr = `${d.getFullYear()}, ${month} ${d.getDate()}`;
+    }
+  }
+  const site = siteLabel(item);
+  const parts: string[] = [];
+  if (item.author) {
+    // Author. (Date). Title. Site Name. URL
+    parts.push(`${item.author}.`, `(${dateStr}).`, `${item.title}.`);
+  } else {
+    // No author: the title takes the author position, so it isn't repeated.
+    parts.push(`${item.title}.`, `(${dateStr}).`);
+  }
+  parts.push(`${site}.`, item.url);
+  return parts.join(" ");
+}

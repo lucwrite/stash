@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { StashItem } from "@/lib/types";
-import { formatCitation } from "@/lib/citation";
+import { formatCitation, formatCitationAPA } from "@/lib/citation";
 import { detectArticleType } from "@/lib/articleType";
 import ThumbnailFallback from "@/components/ThumbnailFallback";
 
@@ -35,6 +35,7 @@ export default function ItemCard({
   const [imageFailed, setImageFailed] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(item.title);
+  const [citeMenuOpen, setCiteMenuOpen] = useState(false);
 
   async function commitTags(next: string[]) {
     setSavingTags(true);
@@ -67,8 +68,10 @@ export default function ItemCard({
     onTitleChange(item.id, value);
   }
 
-  async function copyCitation() {
-    await navigator.clipboard.writeText(formatCitation(item));
+  async function copyCitation(format: "current" | "apa") {
+    const text = format === "apa" ? formatCitationAPA(item) : formatCitation(item);
+    await navigator.clipboard.writeText(text);
+    setCiteMenuOpen(false);
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   }
@@ -224,13 +227,36 @@ export default function ItemCard({
         </div>
 
         <div className="mt-auto flex items-center gap-3 pt-3 text-xs">
-          <button
-            type="button"
-            onClick={copyCitation}
-            className="font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-          >
-            {copied ? "Copied!" : "Cite"}
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setCiteMenuOpen((v) => !v)}
+              className="font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+            >
+              {copied ? "Copied!" : "Cite"}
+            </button>
+            {citeMenuOpen && (
+              <>
+                <div className="fixed inset-0 z-10" onClick={() => setCiteMenuOpen(false)} />
+                <div className="absolute bottom-full left-0 z-20 mb-1 flex flex-col overflow-hidden rounded-lg border border-black/[.08] bg-white shadow-md dark:border-white/[.12] dark:bg-zinc-800">
+                  <button
+                    type="button"
+                    onClick={() => copyCitation("apa")}
+                    className="whitespace-nowrap px-3 py-1.5 text-left font-medium text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                  >
+                    APA
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => copyCitation("current")}
+                    className="whitespace-nowrap px-3 py-1.5 text-left font-medium text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                  >
+                    Current Format
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
           <button
             type="button"
             onClick={handleDelete}
