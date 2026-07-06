@@ -220,3 +220,82 @@ export function formatCitationMLA(item: CitableItem): string {
   }
   return parts.join(" ");
 }
+
+function formatChicagoDate(d: Date): string {
+  const month = d.toLocaleDateString(undefined, { month: "long" });
+  return `${month} ${d.getDate()}, ${d.getFullYear()}`;
+}
+
+/**
+ * Chicago author-date reference-list entry. Uses the same headline-style
+ * title casing as MLA (Chicago's own convention matches it) and full given
+ * names (not initials) like MLA, but leads with a bare year after the
+ * author the way APA does.
+ */
+export function formatCitationChicago(item: CitableItem): string {
+  const site = siteLabel(item);
+  const title = toTitleCaseMLA(item.title);
+
+  let year = "n.d.";
+  let fullDate: string | null = null;
+  if (item.publishedDate) {
+    const d = new Date(item.publishedDate);
+    if (!Number.isNaN(d.getTime())) {
+      year = String(d.getFullYear());
+      fullDate = formatChicagoDate(d);
+    }
+  }
+
+  const yearPart = year.endsWith(".") ? year : `${year}.`;
+  const parts: string[] = [];
+  if (item.author) {
+    // Last, First. Year. "Title." Site Name. Month Day, Year. URL.
+    const authorPart = invertAuthorNameMLA(item.author);
+    parts.push(authorPart.endsWith(".") ? authorPart : `${authorPart}.`, yearPart, `"${title}."`);
+  } else {
+    // No author: the title takes the author position, so it isn't repeated.
+    parts.push(`"${title}."`, yearPart);
+  }
+  parts.push(`${site}.`);
+  if (fullDate) {
+    parts.push(`${fullDate}.`);
+  } else {
+    parts.push(`Accessed ${formatChicagoDate(new Date(item.createdAt))}.`);
+  }
+  parts.push(`${item.url}.`);
+  return parts.join(" ");
+}
+
+function formatHarvardDate(d: Date): string {
+  const month = d.toLocaleDateString(undefined, { month: "long" });
+  return `${d.getDate()} ${month} ${d.getFullYear()}`;
+}
+
+/**
+ * Harvard (Cite Them Right convention) reference-list entry: initials like
+ * APA, sentence-case title like APA, but its own "(Year) Title. Available
+ * at: URL (Accessed: Date)." shape — and Harvard always includes an access
+ * date, unlike APA/MLA which only fall back to it when there's no known
+ * publish date.
+ */
+export function formatCitationHarvard(item: CitableItem): string {
+  const title = toSentenceCaseAPA(item.title);
+  const accessed = formatHarvardDate(new Date(item.createdAt));
+
+  let year = "n.d.";
+  if (item.publishedDate) {
+    const d = new Date(item.publishedDate);
+    if (!Number.isNaN(d.getTime())) year = String(d.getFullYear());
+  }
+
+  const parts: string[] = [];
+  if (item.author) {
+    // Last, F. (Year) Title. Available at: URL (Accessed: Day Month Year).
+    const authorPart = invertAuthorNameAPA(item.author);
+    parts.push(authorPart.endsWith(".") ? authorPart : `${authorPart}.`, `(${year})`, `${title}.`);
+  } else {
+    parts.push(`${title}.`, `(${year})`);
+  }
+  parts.push(`Available at: ${item.url}`, `(Accessed: ${accessed}).`);
+  return parts.join(" ");
+}

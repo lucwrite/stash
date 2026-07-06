@@ -14,6 +14,8 @@ type Format = (typeof FORMATS)[number]["value"];
 const CITATION_STYLES = [
   { value: "apa", label: "APA" },
   { value: "mla", label: "MLA" },
+  { value: "chicago", label: "Chicago" },
+  { value: "harvard", label: "Harvard" },
 ] as const;
 
 type CitationStyle = (typeof CITATION_STYLES)[number]["value"];

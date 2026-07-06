@@ -4,7 +4,14 @@ import { desc } from "drizzle-orm";
 import { getDb } from "@/db";
 import { items as itemsTable } from "@/db/schema";
 import type { Item } from "@/db/schema";
-import { formatCitation, formatCitationAPA, formatCitationMLA, getReferenceSortKey } from "@/lib/citation";
+import {
+  formatCitation,
+  formatCitationAPA,
+  formatCitationMLA,
+  formatCitationChicago,
+  formatCitationHarvard,
+  getReferenceSortKey,
+} from "@/lib/citation";
 
 export async function getExportItems(tag: string | null): Promise<Item[]> {
   const db = getDb();
@@ -68,11 +75,9 @@ export function buildAiPromptText(items: Item[], tag: string | null): string {
   const header = [
     `# Stash Export — ${label} (${items.length} item${items.length === 1 ? "" : "s"})`,
     "",
-    `Before doing anything else, ask me: would I like an **annotated bibliography** or a plain **reference list** for these sources?`,
+    `Write an **annotated bibliography** from the sources below: for each one, print its citation exactly as given, followed by a concise annotation (3-5 sentences) summarizing the source's content and scope and noting its relevance or quality. Base each annotation only on that source's description below — don't invent details you don't have. If a source has no description, say so rather than guessing. Alphabetize by author (or title if no author), matching standard bibliography conventions.`,
     "",
-    `Then, based on my answer:`,
-    `- **Reference list**: output the citation for each source below exactly as given, one per entry, with no added commentary. You may alphabetize by author (or title if no author) if that fits standard reference-list conventions.`,
-    `- **Annotated bibliography**: for each source, print its citation exactly as given, followed by a concise annotation (3-5 sentences) summarizing the source's content and scope and noting its relevance or quality. Base each annotation only on that source's description below — don't invent details you don't have. If a source has no description, say so rather than guessing.`,
+    "(Need a plain reference list with no annotations instead? Stash has a dedicated Reference List export — APA, MLA, Chicago, or Harvard — that doesn't require an AI at all.)",
     "",
     "Use only the sources listed below.",
     "",
@@ -175,7 +180,21 @@ export async function buildPdfBuffer(items: Item[], tag: string | null): Promise
 
 // --- Reference list ---
 
-export type CitationStyle = "apa" | "mla";
+export type CitationStyle = "apa" | "mla" | "chicago" | "harvard";
+
+const CITATION_FORMATTERS: Record<CitationStyle, (item: Item) => string> = {
+  apa: formatCitationAPA,
+  mla: formatCitationMLA,
+  chicago: formatCitationChicago,
+  harvard: formatCitationHarvard,
+};
+
+const CITATION_STYLE_LABELS: Record<CitationStyle, string> = {
+  apa: "APA",
+  mla: "MLA",
+  chicago: "Chicago",
+  harvard: "Harvard",
+};
 
 const REFERENCE_HANGING_INDENT = 28;
 const REFERENCE_FONT_SIZE = 11;
@@ -201,7 +220,7 @@ export async function buildReferenceListPdf(
     if (y - height < PAGE_MARGIN) newPage();
   }
 
-  const styleLabel = style === "mla" ? "MLA" : "APA";
+  const styleLabel = CITATION_STYLE_LABELS[style];
   ensureSpace(16);
   page.drawText(`Reference List (${styleLabel}) — ${scopeLabel(tag)}`, {
     x: PAGE_MARGIN,
@@ -220,7 +239,7 @@ export async function buildReferenceListPdf(
   });
   y -= 10 + 22;
 
-  const formatCitationForStyle = style === "mla" ? formatCitationMLA : formatCitationAPA;
+  const formatCitationForStyle = CITATION_FORMATTERS[style];
   const sorted = [...items].sort((a, b) => getReferenceSortKey(a).localeCompare(getReferenceSortKey(b)));
 
   sorted.forEach((item) => {

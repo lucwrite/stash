@@ -10,7 +10,7 @@ import {
 
 const FORMATS = ["xlsx", "ai-prompt", "pdf", "reference-list"] as const;
 type Format = (typeof FORMATS)[number];
-const CITATION_STYLES = ["apa", "mla"] as const;
+const CITATION_STYLES = ["apa", "mla", "chicago", "harvard"] as const;
 
 function slugify(value: string): string {
   return value
