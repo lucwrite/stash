@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { StashItem } from "@/lib/types";
+import { CATEGORIES, type Category } from "@/lib/categories";
 import { formatCitation, formatCitationAPA } from "@/lib/citation";
 import { detectArticleType } from "@/lib/articleType";
 import ThumbnailFallback from "@/components/ThumbnailFallback";
@@ -18,12 +19,14 @@ export default function ItemCard({
   item,
   onTagsChange,
   onTitleChange,
+  onCategoryChange,
   onDelete,
   onTagClick,
 }: {
   item: StashItem;
   onTagsChange: (id: number, tags: string[]) => void;
   onTitleChange: (id: number, title: string) => void;
+  onCategoryChange: (id: number, category: Category) => void;
   onDelete: (id: number) => void;
   onTagClick: (tag: string) => void;
 }) {
@@ -165,6 +168,18 @@ export default function ItemCard({
           <span aria-hidden>·</span>
           <span>Saved {formatSavedDate(item.createdAt)}</span>
         </div>
+
+        <select
+          value={item.category}
+          onChange={(e) => onCategoryChange(item.id, e.target.value as Category)}
+          className="w-fit rounded-full border-none bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-600 outline-none dark:bg-zinc-800 dark:text-zinc-300"
+        >
+          {CATEGORIES.map((category) => (
+            <option key={category} value={category}>
+              {category}
+            </option>
+          ))}
+        </select>
 
         {item.description && (
           <p className="line-clamp-2 text-sm text-zinc-600 dark:text-zinc-400">

@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { eq, ne } from "drizzle-orm";
 import { getDb } from "@/db";
 import { items } from "@/db/schema";
+import { isCategory } from "@/lib/categories";
+import { applyTagCap } from "@/lib/tags";
 
 function parseId(idParam: string): number | null {
   const id = Number(idParam);
@@ -21,18 +23,30 @@ export async function PATCH(
   const body = await req.json().catch(() => null);
   const hasTags = Array.isArray(body?.tags);
   const hasTitle = typeof body?.title === "string";
-  if (!hasTags && !hasTitle) {
+  const hasCategory = typeof body?.category === "string";
+  if (!hasTags && !hasTitle && !hasCategory) {
     return NextResponse.json(
-      { error: "Provide tags (array of strings) and/or a title (string)" },
+      { error: "Provide tags (array of strings), a title (string), and/or a category" },
       { status: 400 }
     );
   }
 
-  const update: { tags?: string[]; title?: string } = {};
+  const db = getDb();
+  const update: { tags?: string[]; title?: string; category?: string } = {};
+  let dropped: string[] = [];
+
   if (hasTags) {
-    update.tags = body.tags
+    const requestedTags = body.tags
       .filter((t: unknown) => typeof t === "string" && t.trim())
       .map((t: string) => t.trim().toLowerCase());
+
+    const others = await db.select({ tags: items.tags }).from(items).where(ne(items.id, id));
+    const othersTags = new Set<string>();
+    others.forEach((row) => row.tags.forEach((t) => othersTags.add(t)));
+
+    const capped = applyTagCap(requestedTags, othersTags);
+    update.tags = capped.tags;
+    dropped = capped.dropped;
   }
   if (hasTitle) {
     const title = body.title.trim();
@@ -41,8 +55,13 @@ export async function PATCH(
     }
     update.title = title;
   }
+  if (hasCategory) {
+    if (!isCategory(body.category)) {
+      return NextResponse.json({ error: "Invalid category" }, { status: 400 });
+    }
+    update.category = body.category;
+  }
 
-  const db = getDb();
   const [updated] = await db
     .update(items)
     .set(update)
@@ -52,7 +71,7 @@ export async function PATCH(
   if (!updated) {
     return NextResponse.json({ error: "Item not found" }, { status: 404 });
   }
-  return NextResponse.json(updated);
+  return NextResponse.json({ ...updated, tagsDropped: dropped });
 }
 
 export async function DELETE(

@@ -3,7 +3,9 @@ import { desc } from "drizzle-orm";
 import { getDb } from "@/db";
 import { items } from "@/db/schema";
 import { fallbackMetadata, fetchMetadata, UnsafeUrlError, validateUrl } from "@/lib/metadata";
-import { autoTags } from "@/lib/articleType";
+import { autoTags, detectArticleType } from "@/lib/articleType";
+import { defaultCategoryFor, isCategory } from "@/lib/categories";
+import { applyTagCap } from "@/lib/tags";
 
 export const maxDuration = 30;
 
@@ -46,9 +48,16 @@ export async function POST(req: NextRequest) {
   const suppliedTags: string[] = Array.isArray(body?.tags)
     ? body.tags.filter((t: unknown) => typeof t === "string" && t.trim()).map((t: string) => t.trim().toLowerCase())
     : [];
-  const tags = suppliedTags.length > 0 ? suppliedTags : autoTags(metadata);
+  const requestedTags = suppliedTags.length > 0 ? suppliedTags : autoTags(metadata);
+
+  const category = isCategory(body?.category) ? body.category : defaultCategoryFor(detectArticleType(metadata));
 
   const db = getDb();
+  const existing = await db.select({ tags: items.tags }).from(items);
+  const othersTags = new Set<string>();
+  existing.forEach((row) => row.tags.forEach((t) => othersTags.add(t)));
+  const { tags } = applyTagCap(requestedTags, othersTags);
+
   const [created] = await db
     .insert(items)
     .values({
@@ -60,6 +69,7 @@ export async function POST(req: NextRequest) {
       description: metadata.description,
       imageUrl: metadata.imageUrl,
       tags,
+      category,
     })
     .returning();
 

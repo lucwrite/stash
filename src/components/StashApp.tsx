@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { StashItem } from "@/lib/types";
+import { CATEGORIES, type Category } from "@/lib/categories";
 import ItemCard from "@/components/ItemCard";
 import ExportPanel from "@/components/ExportPanel";
 
@@ -12,6 +13,7 @@ export default function StashApp() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [activeTag, setActiveTag] = useState<string | null>(null);
+  const [activeCategory, setActiveCategory] = useState<Category | null>(null);
 
   useEffect(() => {
     fetch("/api/items")
@@ -54,8 +56,35 @@ export default function StashApp() {
         body: JSON.stringify({ tags }),
       });
       if (!res.ok) throw new Error("Failed to update tags");
+      const data = await res.json();
+      // Server is the source of truth for the tag cap — sync back in case
+      // any requested tag got dropped for exceeding the 10-tag vocabulary.
+      setItems((prev) => (prev ? prev.map((it) => (it.id === id ? { ...it, tags: data.tags } : it)) : prev));
+      if (data.tagsDropped?.length > 0) {
+        setError(
+          `Tag limit reached (10 total) — "${data.tagsDropped.join('", "')}" wasn't added. Reuse an existing tag or remove one first.`
+        );
+      }
     } catch {
       setError("Couldn't update tags — refresh and try again.");
+    }
+  }
+
+  async function handleCategoryChange(id: number, category: Category) {
+    const previous = items;
+    setItems((prev) =>
+      prev ? prev.map((it) => (it.id === id ? { ...it, category } : it)) : prev
+    );
+    try {
+      const res = await fetch(`/api/items/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category }),
+      });
+      if (!res.ok) throw new Error("Failed to update category");
+    } catch {
+      setError("Couldn't update the category — reverting.");
+      setItems(previous ?? null);
     }
   }
 
@@ -97,10 +126,19 @@ export default function StashApp() {
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([tag]) => tag);
   }, [items]);
 
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<Category, number>(CATEGORIES.map((c) => [c, 0]));
+    for (const item of items ?? []) {
+      counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+    }
+    return counts;
+  }, [items]);
+
   const filtered = useMemo(() => {
     if (!items) return [];
     const q = search.trim().toLowerCase();
     return items.filter((item) => {
+      if (activeCategory && item.category !== activeCategory) return false;
       if (activeTag && !item.tags.includes(activeTag)) return false;
       if (!q) return true;
       return (
@@ -110,7 +148,7 @@ export default function StashApp() {
         item.tags.some((t) => t.includes(q))
       );
     });
-  }, [items, search, activeTag]);
+  }, [items, search, activeTag, activeCategory]);
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-8 sm:px-8">
@@ -156,6 +194,31 @@ export default function StashApp() {
             placeholder="Search your stash…"
             className="w-full max-w-sm rounded-lg border border-black/[.1] bg-white px-3 py-1.5 text-sm outline-none focus:border-teal-500 dark:border-white/[.15] dark:bg-zinc-900 dark:text-zinc-50"
           />
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              onClick={() => setActiveCategory(null)}
+              className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                activeCategory === null
+                  ? "bg-zinc-900 text-white dark:bg-teal-600"
+                  : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300"
+              }`}
+            >
+              All <span className="tabular-nums">({items.length})</span>
+            </button>
+            {CATEGORIES.map((category) => (
+              <button
+                key={category}
+                onClick={() => setActiveCategory(category === activeCategory ? null : category)}
+                className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                  activeCategory === category
+                    ? "bg-zinc-900 text-white dark:bg-teal-600"
+                    : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300"
+                }`}
+              >
+                {category} <span className="tabular-nums">({categoryCounts.get(category) ?? 0})</span>
+              </button>
+            ))}
+          </div>
           {allTags.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               <button
@@ -213,6 +276,7 @@ export default function StashApp() {
               item={item}
               onTagsChange={handleTagsChange}
               onTitleChange={handleTitleChange}
+              onCategoryChange={handleCategoryChange}
               onDelete={handleDelete}
               onTagClick={(tag) => setActiveTag(tag === activeTag ? null : tag)}
             />

@@ -10,6 +10,7 @@ export const items = pgTable("items", {
   description: text("description"),
   imageUrl: text("image_url"),
   tags: text("tags").array().notNull().default([]),
+  category: text("category").notNull().default("Misc"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
