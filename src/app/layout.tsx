@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Stash",
-  description: "Save anything you find. Tag it. Find it later.",
+  description: "Save anything you find. File it. Find it later.",
 };
 
 export default function RootLayout({

@@ -3,16 +3,23 @@ import { desc } from "drizzle-orm";
 import { getDb } from "@/db";
 import { items } from "@/db/schema";
 import { fallbackMetadata, fetchMetadata, UnsafeUrlError, validateUrl } from "@/lib/metadata";
-import { autoTags, detectArticleType } from "@/lib/articleType";
+import { detectArticleType } from "@/lib/articleType";
 import { defaultCategoryFor, isCategory } from "@/lib/categories";
-import { applyTagCap } from "@/lib/tags";
+import { getCollectionsByItemId } from "@/mcp/helpers";
 
 export const maxDuration = 30;
 
 export async function GET() {
   const db = getDb();
-  const all = await db.select().from(items).orderBy(desc(items.createdAt));
-  return NextResponse.json(all);
+  const [all, collectionsByItem] = await Promise.all([
+    db.select().from(items).orderBy(desc(items.createdAt)),
+    getCollectionsByItemId(),
+  ]);
+  const withCollections = all.map((item) => ({
+    ...item,
+    collectionIds: (collectionsByItem.get(item.id) ?? []).map((c) => c.id),
+  }));
+  return NextResponse.json(withCollections);
 }
 
 export async function POST(req: NextRequest) {
@@ -45,19 +52,9 @@ export async function POST(req: NextRequest) {
     metadata = fallbackMetadata(url);
   }
 
-  const suppliedTags: string[] = Array.isArray(body?.tags)
-    ? body.tags.filter((t: unknown) => typeof t === "string" && t.trim()).map((t: string) => t.trim().toLowerCase())
-    : [];
-  const requestedTags = suppliedTags.length > 0 ? suppliedTags : autoTags(metadata);
-
   const category = isCategory(body?.category) ? body.category : defaultCategoryFor(detectArticleType(metadata));
 
   const db = getDb();
-  const existing = await db.select({ tags: items.tags }).from(items);
-  const othersTags = new Set<string>();
-  existing.forEach((row) => row.tags.forEach((t) => othersTags.add(t)));
-  const { tags } = applyTagCap(requestedTags, othersTags);
-
   const [created] = await db
     .insert(items)
     .values({
@@ -68,10 +65,9 @@ export async function POST(req: NextRequest) {
       publishedDate: metadata.publishedDate,
       description: metadata.description,
       imageUrl: metadata.imageUrl,
-      tags,
       category,
     })
     .returning();
 
-  return NextResponse.json(created, { status: 201 });
+  return NextResponse.json({ ...created, collectionIds: [] }, { status: 201 });
 }

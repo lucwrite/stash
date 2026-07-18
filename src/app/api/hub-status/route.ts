@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
-import { items } from "@/db/schema";
+import { items, collections } from "@/db/schema";
 
 /**
  * Shared, unauthenticated status contract read by the personal Hub app
@@ -10,16 +10,17 @@ import { items } from "@/db/schema";
  */
 export async function GET() {
   const db = getDb();
-  const all = await db.select({ tags: items.tags }).from(items);
-  const tagSet = new Set<string>();
-  all.forEach((item) => item.tags.forEach((t) => tagSet.add(t)));
+  const [allItems, allCollections] = await Promise.all([
+    db.select({ id: items.id }).from(items),
+    db.select({ id: collections.id }).from(collections),
+  ]);
 
   return NextResponse.json({
     app: "Stash",
     url: "https://stash-phi-roan.vercel.app",
     stats: [
-      { label: "Saved articles", value: all.length },
-      { label: "Tags", value: tagSet.size },
+      { label: "Saved articles", value: allItems.length },
+      { label: "Collections", value: allCollections.length },
     ],
     updatedAt: new Date().toISOString(),
   });

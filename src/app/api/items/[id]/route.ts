@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { items } from "@/db/schema";
+import { items, itemCollections } from "@/db/schema";
 import { isCategory } from "@/lib/categories";
-import { applyTagCap } from "@/lib/tags";
+import { replaceItemCollections } from "@/mcp/helpers";
 
 function parseId(idParam: string): number | null {
   const id = Number(idParam);
@@ -21,33 +21,20 @@ export async function PATCH(
   }
 
   const body = await req.json().catch(() => null);
-  const hasTags = Array.isArray(body?.tags);
   const hasTitle = typeof body?.title === "string";
   const hasCategory = typeof body?.category === "string";
-  if (!hasTags && !hasTitle && !hasCategory) {
+  const hasNotes = typeof body?.notes === "string" || body?.notes === null;
+  const hasCollectionIds = Array.isArray(body?.collectionIds);
+  if (!hasTitle && !hasCategory && !hasNotes && !hasCollectionIds) {
     return NextResponse.json(
-      { error: "Provide tags (array of strings), a title (string), and/or a category" },
+      { error: "Provide a title, a category, notes, and/or collectionIds" },
       { status: 400 }
     );
   }
 
   const db = getDb();
-  const update: { tags?: string[]; title?: string; category?: string } = {};
-  let dropped: string[] = [];
+  const update: { title?: string; category?: string; notes?: string | null } = {};
 
-  if (hasTags) {
-    const requestedTags = body.tags
-      .filter((t: unknown) => typeof t === "string" && t.trim())
-      .map((t: string) => t.trim().toLowerCase());
-
-    const others = await db.select({ tags: items.tags }).from(items).where(ne(items.id, id));
-    const othersTags = new Set<string>();
-    others.forEach((row) => row.tags.forEach((t) => othersTags.add(t)));
-
-    const capped = applyTagCap(requestedTags, othersTags);
-    update.tags = capped.tags;
-    dropped = capped.dropped;
-  }
   if (hasTitle) {
     const title = body.title.trim();
     if (!title) {
@@ -61,17 +48,35 @@ export async function PATCH(
     }
     update.category = body.category;
   }
+  if (hasNotes) {
+    const notes = typeof body.notes === "string" ? body.notes.trim() : null;
+    update.notes = notes || null;
+  }
 
-  const [updated] = await db
-    .update(items)
-    .set(update)
-    .where(eq(items.id, id))
-    .returning();
-
+  let updated;
+  if (Object.keys(update).length > 0) {
+    [updated] = await db.update(items).set(update).where(eq(items.id, id)).returning();
+  } else {
+    [updated] = await db.select().from(items).where(eq(items.id, id));
+  }
   if (!updated) {
     return NextResponse.json({ error: "Item not found" }, { status: 404 });
   }
-  return NextResponse.json({ ...updated, tagsDropped: dropped });
+
+  let collectionIds: number[] | null = null;
+  if (hasCollectionIds) {
+    const requested = [...new Set(body.collectionIds.filter((v: unknown) => Number.isInteger(v)))] as number[];
+    const result = await replaceItemCollections(id, requested);
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error }, { status: 400 });
+    }
+    collectionIds = requested;
+  } else {
+    const rows = await db.select().from(itemCollections).where(eq(itemCollections.itemId, id));
+    collectionIds = rows.map((r) => r.collectionId);
+  }
+
+  return NextResponse.json({ ...updated, collectionIds });
 }
 
 export async function DELETE(

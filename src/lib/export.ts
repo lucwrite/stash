@@ -1,24 +1,33 @@
 import ExcelJS from "exceljs";
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
-import { desc } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
-import { items as itemsTable } from "@/db/schema";
+import { items as itemsTable, collections as collectionsTable, itemCollections } from "@/db/schema";
 import type { Item } from "@/db/schema";
-import {
-  formatCitation,
-  formatCitationAPA,
-  formatCitationMLA,
-  formatCitationChicago,
-  formatCitationHarvard,
-  getReferenceSortKey,
-} from "@/lib/citation";
+import { formatCitation, getReferenceSortKey } from "@/lib/citation";
+import { formatBibTeXAll, formatRISAll } from "@/lib/bibliography";
+import { CITATION_FORMATTERS, CITATION_STYLE_LABELS, type CitationStyle } from "@/lib/citationStyles";
 
-export async function getExportItems(tag: string | null): Promise<Item[]> {
+export async function getExportItems(collectionId: number | null): Promise<Item[]> {
   const db = getDb();
-  const all = await db.select().from(itemsTable).orderBy(desc(itemsTable.createdAt));
-  if (!tag) return all;
-  const needle = tag.trim().toLowerCase();
-  return all.filter((item) => item.tags.includes(needle));
+  if (!collectionId) {
+    return db.select().from(itemsTable).orderBy(desc(itemsTable.createdAt));
+  }
+  const memberships = await db
+    .select({ itemId: itemCollections.itemId })
+    .from(itemCollections)
+    .where(eq(itemCollections.collectionId, collectionId));
+  const itemIds = memberships.map((m) => m.itemId);
+  if (itemIds.length === 0) return [];
+  return db.select().from(itemsTable).where(inArray(itemsTable.id, itemIds)).orderBy(desc(itemsTable.createdAt));
+}
+
+/** Resolves a collectionId to its display name, for the export's scope label. */
+export async function getCollectionName(collectionId: number | null): Promise<string | null> {
+  if (!collectionId) return null;
+  const db = getDb();
+  const [row] = await db.select({ name: collectionsTable.name }).from(collectionsTable).where(eq(collectionsTable.id, collectionId));
+  return row?.name ?? null;
 }
 
 function formatDate(value: string | Date | null): string {
@@ -27,8 +36,8 @@ function formatDate(value: string | Date | null): string {
   return Number.isNaN(d.getTime()) ? String(value) : d.toISOString().slice(0, 10);
 }
 
-export function scopeLabel(tag: string | null): string {
-  return tag ? `tagged "${tag}"` : "all items";
+export function scopeLabel(collectionName: string | null): string {
+  return collectionName ? `in collection "${collectionName}"` : "all items";
 }
 
 // --- Excel ---
@@ -45,7 +54,6 @@ export async function buildExcelBuffer(items: Item[]): Promise<Buffer> {
     { header: "Author", key: "author", width: 18 },
     { header: "Site", key: "siteName", width: 20 },
     { header: "Published", key: "publishedDate", width: 14 },
-    { header: "Tags", key: "tags", width: 25 },
     { header: "Saved", key: "createdAt", width: 14 },
     { header: "Description", key: "description", width: 60 },
   ];
@@ -58,7 +66,6 @@ export async function buildExcelBuffer(items: Item[]): Promise<Buffer> {
       author: item.author ?? "",
       siteName: item.siteName ?? "",
       publishedDate: formatDate(item.publishedDate),
-      tags: item.tags.join(", "),
       createdAt: formatDate(item.createdAt),
       description: item.description ?? "",
     });
@@ -70,8 +77,8 @@ export async function buildExcelBuffer(items: Item[]): Promise<Buffer> {
 
 // --- AI Prompt ---
 
-export function buildAiPromptText(items: Item[], tag: string | null): string {
-  const label = scopeLabel(tag);
+export function buildAiPromptText(items: Item[], collectionName: string | null): string {
+  const label = scopeLabel(collectionName);
   const header = [
     `# Stash Export — ${label} (${items.length} item${items.length === 1 ? "" : "s"})`,
     "",
@@ -92,15 +99,24 @@ export function buildAiPromptText(items: Item[], tag: string | null): string {
       const lines = [
         `### [${i + 1}] ${item.title}`,
         `- Citation: ${formatCitation(item)}`,
-        item.tags.length ? `- Tags: ${item.tags.join(", ")}` : null,
         "",
         item.description ?? "_(no description captured)_",
-      ].filter((line): line is string => line !== null);
+      ];
       return lines.join("\n");
     })
     .join("\n\n");
 
   return `${header}${body}\n`;
+}
+
+// --- BibTeX / RIS ---
+
+export function buildBibTeXText(items: Item[]): string {
+  return formatBibTeXAll(items);
+}
+
+export function buildRISText(items: Item[]): string {
+  return formatRISAll(items);
 }
 
 // --- PDF ---
@@ -127,7 +143,7 @@ function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): 
   return lines;
 }
 
-export async function buildPdfBuffer(items: Item[], tag: string | null): Promise<Buffer> {
+export async function buildPdfBuffer(items: Item[], collectionName: string | null): Promise<Buffer> {
   const pdfDoc = await PDFDocument.create();
   const regular = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -152,7 +168,7 @@ export async function buildPdfBuffer(items: Item[], tag: string | null): Promise
     }
   }
 
-  drawLine(`Stash Export — ${scopeLabel(tag)}`, bold, 18, rgb(0, 0, 0), 10);
+  drawLine(`Stash Export — ${scopeLabel(collectionName)}`, bold, 18, rgb(0, 0, 0), 10);
   drawLine(`${items.length} item${items.length === 1 ? "" : "s"} · generated ${formatDate(new Date())}`, regular, 10, rgb(0.4, 0.4, 0.4), 20);
 
   items.forEach((item, i) => {
@@ -169,7 +185,6 @@ export async function buildPdfBuffer(items: Item[], tag: string | null): Promise
     if (metaParts.length) drawLine(metaParts.join(" · "), regular, 9, rgb(0.4, 0.4, 0.4), 6);
 
     if (item.description) drawLine(item.description, regular, 10, rgb(0.15, 0.15, 0.15), 4);
-    if (item.tags.length) drawLine(`Tags: ${item.tags.join(", ")}`, regular, 9, rgb(0.1, 0.5, 0.4), 4);
 
     y -= 12;
   });
@@ -180,21 +195,14 @@ export async function buildPdfBuffer(items: Item[], tag: string | null): Promise
 
 // --- Reference list ---
 
-export type CitationStyle = "apa" | "mla" | "chicago" | "harvard";
+export type { CitationStyle };
 
-const CITATION_FORMATTERS: Record<CitationStyle, (item: Item) => string> = {
-  apa: formatCitationAPA,
-  mla: formatCitationMLA,
-  chicago: formatCitationChicago,
-  harvard: formatCitationHarvard,
-};
-
-const CITATION_STYLE_LABELS: Record<CitationStyle, string> = {
-  apa: "APA",
-  mla: "MLA",
-  chicago: "Chicago",
-  harvard: "Harvard",
-};
+/** Plain-text reference list — one citation per line, alphabetized. Used by the MCP export_citations tool, which returns inline text rather than a file. */
+export function buildReferenceListText(items: Item[], style: CitationStyle): string {
+  const formatCitationForStyle = CITATION_FORMATTERS[style];
+  const sorted = [...items].sort((a, b) => getReferenceSortKey(a).localeCompare(getReferenceSortKey(b)));
+  return sorted.map(formatCitationForStyle).join("\n\n");
+}
 
 const REFERENCE_HANGING_INDENT = 28;
 const REFERENCE_FONT_SIZE = 11;
@@ -202,7 +210,7 @@ const REFERENCE_LINE_GAP = 5;
 
 export async function buildReferenceListPdf(
   items: Item[],
-  tag: string | null,
+  collectionName: string | null,
   style: CitationStyle
 ): Promise<Buffer> {
   const pdfDoc = await PDFDocument.create();
@@ -222,7 +230,7 @@ export async function buildReferenceListPdf(
 
   const styleLabel = CITATION_STYLE_LABELS[style];
   ensureSpace(16);
-  page.drawText(`Reference List (${styleLabel}) — ${scopeLabel(tag)}`, {
+  page.drawText(`Reference List (${styleLabel}) — ${scopeLabel(collectionName)}`, {
     x: PAGE_MARGIN,
     y,
     size: 16,

@@ -1,39 +1,46 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { CITATION_STYLES, type CitationStyle } from "@/lib/citationStyles";
+import type { StashCollection } from "@/lib/types";
 
 const FORMATS = [
   { value: "xlsx", label: "Excel (.xlsx)" },
   { value: "ai-prompt", label: "AI Prompt (.txt)" },
   { value: "pdf", label: "PDF" },
   { value: "reference-list", label: "Reference List (PDF)" },
+  { value: "bibtex", label: "BibTeX (.bib)" },
+  { value: "ris", label: "RIS (.ris)" },
 ] as const;
 
 type Format = (typeof FORMATS)[number]["value"];
 
-const CITATION_STYLES = [
-  { value: "apa", label: "APA" },
-  { value: "mla", label: "MLA" },
-  { value: "chicago", label: "Chicago" },
-  { value: "harvard", label: "Harvard" },
-] as const;
-
-type CitationStyle = (typeof CITATION_STYLES)[number]["value"];
-
-export default function ExportPanel({ tags }: { tags: string[] }) {
+export default function ExportPanel({
+  collections,
+  defaultCitationStyle,
+}: {
+  collections: StashCollection[];
+  defaultCitationStyle: CitationStyle;
+}) {
   const [open, setOpen] = useState(false);
   const [format, setFormat] = useState<Format>("xlsx");
   const [scope, setScope] = useState<string>("__all__");
-  const [citationStyle, setCitationStyle] = useState<CitationStyle>("apa");
+  const [citationStyle, setCitationStyle] = useState<CitationStyle>(defaultCitationStyle);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Follows the site-wide "Cite as" setting until the user overrides it for
+  // this one export via the select below.
+  useEffect(() => {
+    setCitationStyle(defaultCitationStyle);
+  }, [defaultCitationStyle]);
 
   async function handleExport() {
     setDownloading(true);
     setError(null);
     try {
       const params = new URLSearchParams({ format });
-      if (scope !== "__all__") params.set("tag", scope);
+      if (scope !== "__all__") params.set("collectionId", scope);
       if (format === "reference-list") params.set("style", citationStyle);
       const res = await fetch(`/api/export?${params.toString()}`);
       if (!res.ok) {
@@ -90,9 +97,9 @@ export default function ExportPanel({ tags }: { tags: string[] }) {
             className="rounded-lg border border-black/[.1] bg-white px-2 py-1.5 text-sm dark:border-white/[.15] dark:bg-zinc-800 dark:text-zinc-50"
           >
             <option value="__all__">All items</option>
-            {tags.map((tag) => (
-              <option key={tag} value={tag}>
-                Tagged: {tag}
+            {collections.map((collection) => (
+              <option key={collection.id} value={String(collection.id)}>
+                In collection: {collection.name}
               </option>
             ))}
           </select>

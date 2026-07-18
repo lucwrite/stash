@@ -26,7 +26,65 @@ export function formatCitation(item: CitableItem): string {
   return parts.join(" ");
 }
 
-function siteLabel(item: Pick<CitableItem, "siteName" | "url">): string {
+/**
+ * APA parenthetical in-text citation — "(Smith, 2024)", "(NASA, n.d.)", or
+ * "("Title," 2024)" when there's no author, per APA's rule that a short
+ * quoted title stands in for a missing author. Distinct from
+ * formatCitationAPA, which produces the full reference-list entry.
+ */
+export function formatInTextAPA(item: CitableItem): string {
+  let year = "n.d.";
+  if (item.publishedDate) {
+    const d = new Date(item.publishedDate);
+    if (!Number.isNaN(d.getTime())) year = String(d.getFullYear());
+  }
+  if (item.author) {
+    const split = splitPersonName(item.author);
+    return `(${split ? split.last : item.author}, ${year})`;
+  }
+  return `("${shortTitleOf(item.title)}," ${year})`;
+}
+
+function shortTitleOf(title: string): string {
+  return title.length > 40 ? `${title.slice(0, 37)}...` : title;
+}
+
+/**
+ * MLA parenthetical in-text citation — "(Smith)" or, without an author, a
+ * short quoted title. Unlike APA/Chicago author-date, MLA in-text never
+ * includes the year (that's what the works-cited entry is for) — a page
+ * number would normally go here too, but these are web sources with none.
+ */
+export function formatInTextMLA(item: CitableItem): string {
+  if (item.author) {
+    const split = splitPersonName(item.author);
+    return `(${split ? split.last : item.author})`;
+  }
+  return `("${shortTitleOf(item.title)}")`;
+}
+
+/**
+ * Chicago author-date in-text citation — "(Smith 2024)", with no comma
+ * between name and year (that's the detail that distinguishes it from
+ * APA/Harvard's "(Smith, 2024)").
+ */
+export function formatInTextChicago(item: CitableItem): string {
+  let year = "n.d.";
+  if (item.publishedDate) {
+    const d = new Date(item.publishedDate);
+    if (!Number.isNaN(d.getTime())) year = String(d.getFullYear());
+  }
+  if (item.author) {
+    const split = splitPersonName(item.author);
+    return `(${split ? split.last : item.author} ${year})`;
+  }
+  return `("${shortTitleOf(item.title)}," ${year})`;
+}
+
+/** Harvard's in-text form is the same "(Author, Year)" shape as APA's. */
+export const formatInTextHarvard = formatInTextAPA;
+
+export function siteLabel(item: Pick<CitableItem, "siteName" | "url">): string {
   if (item.siteName) return item.siteName;
   try {
     return new URL(item.url).hostname.replace(/^www\./, "");
