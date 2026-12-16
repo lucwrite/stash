@@ -10,6 +10,8 @@ export const items = pgTable("items", {
   description: text("description"),
   imageUrl: text("image_url"),
   category: text("category").notNull().default("Misc"),
+  /** Free-form, user-created, no cap — reintroduced 2026-07-21 (previously removed in favor of collections-only). */
+  tags: text("tags").array().notNull().default([]),
   /** Personal annotation, separate from the scraped `description` — the Zotero-style notes field. */
   notes: text("notes"),
   read: boolean("read").notNull().default(false),

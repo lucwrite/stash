@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { items, itemCollections } from "@/db/schema";
 import { isCategory } from "@/lib/categories";
+import { normalizeTags } from "@/lib/tags";
 import { replaceItemCollections } from "@/mcp/helpers";
 
 function parseId(idParam: string): number | null {
@@ -23,17 +24,18 @@ export async function PATCH(
   const body = await req.json().catch(() => null);
   const hasTitle = typeof body?.title === "string";
   const hasCategory = typeof body?.category === "string";
+  const hasTags = Array.isArray(body?.tags);
   const hasNotes = typeof body?.notes === "string" || body?.notes === null;
   const hasCollectionIds = Array.isArray(body?.collectionIds);
-  if (!hasTitle && !hasCategory && !hasNotes && !hasCollectionIds) {
+  if (!hasTitle && !hasCategory && !hasTags && !hasNotes && !hasCollectionIds) {
     return NextResponse.json(
-      { error: "Provide a title, a category, notes, and/or collectionIds" },
+      { error: "Provide a title, a category, tags, notes, and/or collectionIds" },
       { status: 400 }
     );
   }
 
   const db = getDb();
-  const update: { title?: string; category?: string; notes?: string | null } = {};
+  const update: { title?: string; category?: string; tags?: string[]; notes?: string | null } = {};
 
   if (hasTitle) {
     const title = body.title.trim();
@@ -47,6 +49,9 @@ export async function PATCH(
       return NextResponse.json({ error: "Invalid category" }, { status: 400 });
     }
     update.category = body.category;
+  }
+  if (hasTags) {
+    update.tags = normalizeTags(body.tags);
   }
   if (hasNotes) {
     const notes = typeof body.notes === "string" ? body.notes.trim() : null;

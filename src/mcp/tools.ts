@@ -6,6 +6,7 @@ import { items, collections, itemCollections } from "@/db/schema";
 import { fallbackMetadata, fetchMetadata, UnsafeUrlError, validateUrl } from "@/lib/metadata";
 import { detectArticleType } from "@/lib/articleType";
 import { CATEGORIES, defaultCategoryFor, isCategory } from "@/lib/categories";
+import { normalizeTags } from "@/lib/tags";
 import {
   getExportItems,
   getCollectionName,
@@ -62,9 +63,10 @@ export function registerStashTools(server: McpServer) {
     {
       title: "List Stash items",
       description:
-        "List saved items from Stash, optionally filtered by category, collection, notes presence, or read status. Newest first.",
+        "List saved items from Stash, optionally filtered by category, tag, collection, notes presence, or read status. Newest first.",
       inputSchema: {
         category: categoryEnum.optional().describe("Only include items in this category"),
+        tag: z.string().optional().describe("Only include items with this tag (see list_tags for the current vocabulary)"),
         collectionId: z.number().int().positive().optional().describe("Only include items in this collection (see list_collections for ids)"),
         hasNotes: z.boolean().optional().describe("If true, only items with a personal note; if false, only items without one"),
         read: z.boolean().optional().describe("Only include items with this read status"),
@@ -72,13 +74,17 @@ export function registerStashTools(server: McpServer) {
         offset: z.number().int().nonnegative().optional().describe("Number of items to skip, for pagination (default 0)"),
       },
     },
-    async ({ category, collectionId, hasNotes, read, limit, offset }, extra) => {
+    async ({ category, tag, collectionId, hasNotes, read, limit, offset }, extra) => {
       const limited = await enforceRateLimit("list_items", READ_TOOL_LIMIT, extra);
       if (limited) return limited;
 
       const db = getDb();
       let all = await db.select().from(items).orderBy(desc(items.createdAt));
       if (category) all = all.filter((i) => i.category === category);
+      if (tag) {
+        const needle = tag.trim().toLowerCase();
+        all = all.filter((i) => i.tags.includes(needle));
+      }
       if (hasNotes !== undefined) all = all.filter((i) => hasNotes === !!(i.notes && i.notes.trim()));
       if (read !== undefined) all = all.filter((i) => i.read === read);
 
@@ -102,7 +108,7 @@ export function registerStashTools(server: McpServer) {
     "search_items",
     {
       title: "Search Stash items",
-      description: "Case-insensitive substring search across title, description, author, site name, URL, and notes.",
+      description: "Case-insensitive substring search across title, description, author, site name, URL, notes, and tags.",
       inputSchema: {
         query: z.string().min(1).describe("Text to search for"),
         limit: z.number().int().positive().max(200).optional().describe("Max items to return (default 50)"),
@@ -116,10 +122,11 @@ export function registerStashTools(server: McpServer) {
       const db = getDb();
       const all = await db.select().from(items).orderBy(desc(items.createdAt));
       const needle = query.trim().toLowerCase();
-      const matches = all.filter((i) =>
-        [i.title, i.description, i.author, i.siteName, i.url, i.notes]
-          .filter((v): v is string => typeof v === "string")
-          .some((v) => v.toLowerCase().includes(needle))
+      const matches = all.filter(
+        (i) =>
+          [i.title, i.description, i.author, i.siteName, i.url, i.notes]
+            .filter((v): v is string => typeof v === "string")
+            .some((v) => v.toLowerCase().includes(needle)) || i.tags.some((t) => t.includes(needle))
       );
       const { page, hasMore, nextOffset } = paginate(matches, limit, offset);
       const collectionsByItem = await getCollectionsByItemId(page.map((i) => i.id));
@@ -157,15 +164,16 @@ export function registerStashTools(server: McpServer) {
     {
       title: "Save a URL to Stash",
       description:
-        "Save a new URL to Stash. Metadata is fetched automatically; category is guessed from the content type if omitted. Can optionally land directly in one or more collections and/or with an initial note.",
+        "Save a new URL to Stash. Metadata is fetched automatically; category is guessed from the content type if omitted. Can optionally land directly in one or more collections, with tags, and/or with an initial note.",
       inputSchema: {
         url: z.string().url(),
         category: categoryEnum.optional(),
+        tags: z.array(z.string()).optional().describe("Free-form tags for this item — no limit on distinct tags"),
         collectionIds: z.array(z.number().int().positive()).optional().describe("Add the saved item to these collections (see list_collections for ids)"),
         notes: z.string().optional().describe("An initial personal note on this item"),
       },
     },
-    async ({ url: rawUrl, category: suppliedCategory, collectionIds, notes }, extra) => {
+    async ({ url: rawUrl, category: suppliedCategory, tags, collectionIds, notes }, extra) => {
       const limited = await enforceRateLimit("save_item", WRITE_TOOL_LIMIT, extra);
       if (limited) return limited;
 
@@ -200,6 +208,7 @@ export function registerStashTools(server: McpServer) {
           description: metadata.description,
           imageUrl: metadata.imageUrl,
           category,
+          tags: normalizeTags(tags ?? []),
           notes: notes?.trim() || null,
         })
         .returning();
@@ -220,25 +229,27 @@ export function registerStashTools(server: McpServer) {
     "update_item",
     {
       title: "Update a Stash item",
-      description: "Update the title, category, notes, read status, and/or collection membership of an existing saved item.",
+      description: "Update the title, category, tags, notes, read status, and/or collection membership of an existing saved item.",
       inputSchema: {
         id: z.number().int().positive(),
         title: z.string().min(1).optional(),
         category: categoryEnum.optional(),
+        tags: z.array(z.string()).optional().describe("Replaces the item's full tag list — no limit on distinct tags"),
         notes: z.string().optional().describe("Replaces the personal notes field"),
         read: z.boolean().optional(),
         collectionIds: z.array(z.number().int().positive()).optional().describe("Replaces the item's full collection membership (see list_collections for ids)"),
       },
     },
-    async ({ id, title, category, notes, read, collectionIds }, extra) => {
+    async ({ id, title, category, tags, notes, read, collectionIds }, extra) => {
       const limited = await enforceRateLimit("update_item", WRITE_TOOL_LIMIT, extra);
       if (limited) return limited;
 
       const db = getDb();
-      const update: { title?: string; category?: string; notes?: string | null; read?: boolean } = {};
+      const update: { title?: string; category?: string; tags?: string[]; notes?: string | null; read?: boolean } = {};
 
       if (title) update.title = title;
       if (category && isCategory(category)) update.category = category;
+      if (tags !== undefined) update.tags = normalizeTags(tags);
       if (notes !== undefined) update.notes = notes.trim() || null;
       if (read !== undefined) update.read = read;
 
@@ -308,6 +319,35 @@ export function registerStashTools(server: McpServer) {
   );
 
   server.registerTool(
+    "list_tags",
+    {
+      title: "List Stash tags",
+      description: "List distinct tags currently in use, with item counts, optionally filtered by substring. No cap on the number of distinct tags.",
+      inputSchema: {
+        q: z.string().optional().describe("Only include tags containing this text (case-insensitive)"),
+      },
+    },
+    async ({ q }, extra) => {
+      const limited = await enforceRateLimit("list_tags", READ_TOOL_LIMIT, extra);
+      if (limited) return limited;
+
+      const db = getDb();
+      const all = await db.select({ tags: items.tags }).from(items);
+      const counts = new Map<string, number>();
+      for (const { tags } of all) {
+        for (const tag of tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+      }
+      let result = [...counts.entries()].map(([tag, itemCount]) => ({ tag, itemCount }));
+      if (q) {
+        const needle = q.trim().toLowerCase();
+        result = result.filter((t) => t.tag.includes(needle));
+      }
+      result.sort((a, b) => b.itemCount - a.itemCount || a.tag.localeCompare(b.tag));
+      return toolJson({ count: result.length, tags: result });
+    }
+  );
+
+  server.registerTool(
     "find_related_items",
     {
       title: "Find items related to one Stash item",
@@ -353,18 +393,19 @@ export function registerStashTools(server: McpServer) {
     {
       title: "Export citations from Stash",
       description:
-        "Export a citation list as inline text: a plain reference list (in APA/MLA/Chicago/Harvard), BibTeX, RIS, or an AI-ready annotated-bibliography prompt. Optionally scoped to one collection. Returns text content directly, not a file.",
+        "Export a citation list as inline text: a plain reference list (in APA/MLA/Chicago/Harvard), BibTeX, RIS, or an AI-ready annotated-bibliography prompt. Optionally scoped to one collection and/or one tag (both applied together if both given). Returns text content directly, not a file.",
       inputSchema: {
         collectionId: z.number().int().positive().optional().describe("Only include items in this collection; omit for all items"),
+        tag: z.string().optional().describe("Only include items with this tag (see list_tags for the current vocabulary)"),
         format: z.enum(["reference-list", "bibtex", "ris", "ai-prompt"]).optional().describe("Default: reference-list"),
         style: citationStyleEnum.optional().describe("Citation style for 'reference-list' (default apa); ignored for other formats"),
       },
     },
-    async ({ collectionId, format, style }, extra) => {
+    async ({ collectionId, tag, format, style }, extra) => {
       const limited = await enforceRateLimit("export_citations", READ_TOOL_LIMIT, extra);
       if (limited) return limited;
 
-      const exportItems = await getExportItems(collectionId ?? null);
+      const exportItems = await getExportItems(collectionId ?? null, tag ?? null);
       if (exportItems.length === 0) return toolError("No items match that scope.");
 
       const chosenFormat = format ?? "reference-list";

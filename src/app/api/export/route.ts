@@ -48,7 +48,9 @@ export async function GET(req: NextRequest) {
     collectionId = parsed;
   }
 
-  const [items, collectionName] = await Promise.all([getExportItems(collectionId), getCollectionName(collectionId)]);
+  const tag = searchParams.get("tag");
+
+  const [items, collectionName] = await Promise.all([getExportItems(collectionId, tag), getCollectionName(collectionId)]);
   const baseName = `stash-export-${collectionName ? slugify(collectionName) : "all"}`;
 
   if (format === "xlsx") {

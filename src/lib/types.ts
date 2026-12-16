@@ -10,6 +10,7 @@ export interface StashItem {
   description: string | null;
   imageUrl: string | null;
   category: Category;
+  tags: string[];
   notes: string | null;
   collectionIds: number[];
   createdAt: string;

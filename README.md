@@ -37,15 +37,16 @@ claude mcp add stash-local -s user -- npx tsx /path/to/stash/src/mcp/stdio.ts
 
 | Tool | Description |
 |---|---|
-| `list_items` | List saved items, filtered by category, collection, notes presence, or read status. Paginated. |
-| `search_items` | Substring search across title, description, author, site, URL, and notes. Paginated. |
-| `get_item` | Full details for one item, including collection membership. |
-| `save_item` | Save a URL — metadata is scraped automatically. Optionally set category, land in collections, add an initial note. |
-| `update_item` | Update title, category, notes, read status, and/or collection membership. |
+| `list_items` | List saved items, filtered by category, tag, collection, notes presence, or read status. Paginated. |
+| `search_items` | Substring search across title, description, author, site, URL, notes, and tags. Paginated. |
+| `get_item` | Full details for one item, including tags and collection membership. |
+| `save_item` | Save a URL — metadata is scraped automatically. Optionally set category, add tags (no limit), land in collections, add an initial note. |
+| `update_item` | Update title, category, tags, notes, read status, and/or collection membership. |
 | `delete_item` | Permanently delete an item. |
 | `list_collections` | List your collections with item counts. |
+| `list_tags` | List distinct tags in use, with item counts, optionally filtered by substring. No cap on distinct tags. |
 | `find_related_items` | Heuristic related-items search (shared category/collection, matching domain, title-word overlap) — **not** semantic/AI similarity, Stash has no embeddings. Each result explains why it matched. |
-| `export_citations` | Export a reference list (APA/MLA/Chicago/Harvard), BibTeX, RIS, or an AI-ready annotated-bibliography prompt, as inline text. Optionally scoped to one collection. |
+| `export_citations` | Export a reference list (APA/MLA/Chicago/Harvard), BibTeX, RIS, or an AI-ready annotated-bibliography prompt, as inline text. Optionally scoped to one collection and/or one tag. |
 
 Example call (via any MCP client):
 

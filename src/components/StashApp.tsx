@@ -6,6 +6,7 @@ import { CATEGORIES, type Category } from "@/lib/categories";
 import { CITATION_STYLES, CITATION_STYLE_STORAGE_KEY, isCitationStyle, type CitationStyle } from "@/lib/citationStyles";
 import ItemCard from "@/components/ItemCard";
 import ExportPanel from "@/components/ExportPanel";
+import TagFilter from "@/components/TagFilter";
 
 export default function StashApp() {
   const [items, setItems] = useState<StashItem[] | null>(null);
@@ -16,6 +17,7 @@ export default function StashApp() {
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState<Category | null>(null);
   const [activeCollection, setActiveCollection] = useState<number | null>(null);
+  const [activeTag, setActiveTag] = useState<string | null>(null);
   const [addingCollection, setAddingCollection] = useState(false);
   const [collectionDraft, setCollectionDraft] = useState("");
   // Site-wide citation style — applies to every item's one-click "Cite" copy
@@ -173,6 +175,26 @@ export default function StashApp() {
     }
   }
 
+  async function handleTagsChange(id: number, tags: string[]) {
+    const previous = items;
+    setItems((prev) => (prev ? prev.map((it) => (it.id === id ? { ...it, tags } : it)) : prev));
+    try {
+      const res = await fetch(`/api/items/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tags }),
+      });
+      if (!res.ok) throw new Error("Failed to update tags");
+    } catch {
+      setError("Couldn't update tags — reverting.");
+      setItems(previous ?? null);
+    }
+  }
+
+  function handleTagClick(tag: string) {
+    setActiveTag((prev) => (prev === tag ? null : tag));
+  }
+
   async function handleDelete(id: number) {
     const previous = items;
     setItems((prev) => (prev ? prev.filter((it) => it.id !== id) : prev));
@@ -204,6 +226,18 @@ export default function StashApp() {
     return collections.map((c) => ({ ...c, itemCount: counts.get(c.id) ?? 0 }));
   }, [collections, items]);
 
+  // Frequency-sorted, derived from `items` rather than hand-maintained —
+  // powers the searchable tag filter's suggestions.
+  const allTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of items ?? []) {
+      for (const tag of item.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+  }, [items]);
+
   const filtered = useMemo(() => {
     if (!items) return [];
     const q = search.trim().toLowerCase();
@@ -211,16 +245,18 @@ export default function StashApp() {
     return items.filter((item) => {
       if (activeCategory && item.category !== activeCategory) return false;
       if (activeCollection && !item.collectionIds.includes(activeCollection)) return false;
+      if (activeTag && !item.tags.includes(activeTag)) return false;
       if (!q) return true;
       return (
         item.title.toLowerCase().includes(q) ||
         item.description?.toLowerCase().includes(q) ||
         item.siteName?.toLowerCase().includes(q) ||
         item.notes?.toLowerCase().includes(q) ||
+        item.tags.some((t) => t.includes(q)) ||
         item.collectionIds.some((cid) => collectionNameById.get(cid)?.includes(q))
       );
     });
-  }, [items, search, activeCategory, activeCollection, collections]);
+  }, [items, search, activeCategory, activeCollection, activeTag, collections]);
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-8 sm:px-8">
@@ -381,6 +417,11 @@ export default function StashApp() {
               </button>
             )}
           </div>
+          {(allTags.length > 0 || activeTag) && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <TagFilter allTags={allTags} activeTag={activeTag} onSelect={setActiveTag} />
+            </div>
+          )}
         </div>
       )}
 
@@ -413,6 +454,8 @@ export default function StashApp() {
               citationStyle={citationStyle}
               onTitleChange={handleTitleChange}
               onCategoryChange={handleCategoryChange}
+              onTagsChange={handleTagsChange}
+              onTagClick={handleTagClick}
               onNotesChange={handleNotesChange}
               onCollectionsChange={handleCollectionsChange}
               onDelete={handleDelete}

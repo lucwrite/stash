@@ -133,6 +133,7 @@ describe("Stash MCP server (real HTTP + OAuth)", () => {
         "get_item",
         "list_collections",
         "list_items",
+        "list_tags",
         "save_item",
         "search_items",
         "update_item",

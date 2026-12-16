@@ -88,6 +88,7 @@ export function summarizeItem(item: typeof items.$inferSelect, itemCollections: 
     publishedDate: item.publishedDate,
     description: item.description,
     category: item.category,
+    tags: item.tags,
     notes: item.notes,
     read: item.read,
     collectionIds: itemCollections.map((c) => c.id),

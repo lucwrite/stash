@@ -21,6 +21,8 @@ export default function ItemCard({
   citationStyle,
   onTitleChange,
   onCategoryChange,
+  onTagsChange,
+  onTagClick,
   onNotesChange,
   onCollectionsChange,
   onDelete,
@@ -30,6 +32,8 @@ export default function ItemCard({
   citationStyle: CitationStyle;
   onTitleChange: (id: number, title: string) => void;
   onCategoryChange: (id: number, category: Category) => void;
+  onTagsChange: (id: number, tags: string[]) => void;
+  onTagClick: (tag: string) => void;
   onNotesChange: (id: number, notes: string) => void;
   onCollectionsChange: (id: number, collectionIds: number[]) => void;
   onDelete: (id: number) => void;
@@ -43,6 +47,20 @@ export default function ItemCard({
   const [notesOpen, setNotesOpen] = useState(false);
   const [notesDraft, setNotesDraft] = useState(item.notes ?? "");
   const [collectionsMenuOpen, setCollectionsMenuOpen] = useState(false);
+  const [tagDraft, setTagDraft] = useState("");
+  const [addingTag, setAddingTag] = useState(false);
+
+  function addTag() {
+    const value = tagDraft.trim().toLowerCase();
+    setTagDraft("");
+    setAddingTag(false);
+    if (!value || item.tags.includes(value)) return;
+    onTagsChange(item.id, [...item.tags, value]);
+  }
+
+  function removeTag(tag: string) {
+    onTagsChange(item.id, item.tags.filter((t) => t !== tag));
+  }
 
   function commitTitle() {
     const value = titleDraft.trim();
@@ -182,6 +200,55 @@ export default function ItemCard({
             {item.description}
           </p>
         )}
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {item.tags.map((tag) => (
+            <span
+              key={tag}
+              className="group/tag inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-700 dark:bg-teal-900/30 dark:text-teal-300"
+            >
+              <button type="button" onClick={() => onTagClick(tag)} className="hover:underline">
+                {tag}
+              </button>
+              <button
+                type="button"
+                onClick={() => removeTag(tag)}
+                aria-label={`Remove tag ${tag}`}
+                className="text-teal-400 hover:text-teal-700 dark:hover:text-teal-100"
+              >
+                ×
+              </button>
+            </span>
+          ))}
+
+          {addingTag ? (
+            <input
+              autoFocus
+              value={tagDraft}
+              onChange={(e) => setTagDraft(e.target.value)}
+              onBlur={addTag}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addTag();
+                } else if (e.key === "Escape") {
+                  setTagDraft("");
+                  setAddingTag(false);
+                }
+              }}
+              placeholder="tag"
+              className="w-16 rounded-full border border-teal-300 bg-transparent px-2 py-0.5 text-xs outline-none dark:border-teal-700"
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAddingTag(true)}
+              className="rounded-full border border-dashed border-zinc-300 px-2 py-0.5 text-xs text-zinc-500 hover:border-zinc-400 hover:text-zinc-700 dark:border-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200"
+            >
+              + tag
+            </button>
+          )}
+        </div>
 
         <div className="mt-auto flex items-center gap-3 pt-3 text-xs">
           <div className="relative">

@@ -5,6 +5,7 @@ import { items } from "@/db/schema";
 import { fallbackMetadata, fetchMetadata, UnsafeUrlError, validateUrl } from "@/lib/metadata";
 import { detectArticleType } from "@/lib/articleType";
 import { defaultCategoryFor, isCategory } from "@/lib/categories";
+import { normalizeTags } from "@/lib/tags";
 import { getCollectionsByItemId } from "@/mcp/helpers";
 
 export const maxDuration = 30;
@@ -53,6 +54,7 @@ export async function POST(req: NextRequest) {
   }
 
   const category = isCategory(body?.category) ? body.category : defaultCategoryFor(detectArticleType(metadata));
+  const tags = normalizeTags(body?.tags);
 
   const db = getDb();
   const [created] = await db
@@ -66,6 +68,7 @@ export async function POST(req: NextRequest) {
       description: metadata.description,
       imageUrl: metadata.imageUrl,
       category,
+      tags,
     })
     .returning();
 

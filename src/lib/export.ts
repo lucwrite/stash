@@ -8,18 +8,24 @@ import { formatCitation, getReferenceSortKey } from "@/lib/citation";
 import { formatBibTeXAll, formatRISAll } from "@/lib/bibliography";
 import { CITATION_FORMATTERS, CITATION_STYLE_LABELS, type CitationStyle } from "@/lib/citationStyles";
 
-export async function getExportItems(collectionId: number | null): Promise<Item[]> {
+export async function getExportItems(collectionId: number | null, tag?: string | null): Promise<Item[]> {
   const db = getDb();
+  let result: Item[];
   if (!collectionId) {
-    return db.select().from(itemsTable).orderBy(desc(itemsTable.createdAt));
+    result = await db.select().from(itemsTable).orderBy(desc(itemsTable.createdAt));
+  } else {
+    const memberships = await db
+      .select({ itemId: itemCollections.itemId })
+      .from(itemCollections)
+      .where(eq(itemCollections.collectionId, collectionId));
+    const itemIds = memberships.map((m) => m.itemId);
+    result = itemIds.length === 0 ? [] : await db.select().from(itemsTable).where(inArray(itemsTable.id, itemIds)).orderBy(desc(itemsTable.createdAt));
   }
-  const memberships = await db
-    .select({ itemId: itemCollections.itemId })
-    .from(itemCollections)
-    .where(eq(itemCollections.collectionId, collectionId));
-  const itemIds = memberships.map((m) => m.itemId);
-  if (itemIds.length === 0) return [];
-  return db.select().from(itemsTable).where(inArray(itemsTable.id, itemIds)).orderBy(desc(itemsTable.createdAt));
+  if (tag) {
+    const needle = tag.trim().toLowerCase();
+    result = result.filter((item) => item.tags.includes(needle));
+  }
+  return result;
 }
 
 /** Resolves a collectionId to its display name, for the export's scope label. */
